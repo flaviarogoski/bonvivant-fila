@@ -103,7 +103,15 @@
     const d = dLer(), c = d.cfg, N = c.max_senha + 1, h = hojeStr();
     let out;
     switch (fn) {
-      case 'fila_publico': out = { atual: c.atual, chamado_em: c.chamado_em, ultimas: c.ultimas, aviso: c.aviso, max_senha: c.max_senha }; break;
+      case 'fila_publico': {
+        const hj = (d.chamadas || []).filter(x => new Date(x.em).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }) === h).slice(-11);
+        const difs = hj.slice(1).map((x, i) => (new Date(x.em) - new Date(hj[i].em)) / 1000).filter(s => s >= 5 && s <= 1800);
+        out = { atual: c.atual, chamado_em: c.chamado_em, ultimas: c.ultimas, aviso: c.aviso, max_senha: c.max_senha,
+          media_seg: difs.length >= 3 ? Math.round(difs.reduce((a, b) => a + b, 0) / difs.length) : null,
+          ultima_chamada_em: hj.length ? hj[hj.length - 1].em : null,
+          historico: hj.slice(-4).reverse() };
+        break;
+      }
       case 'fila_entrar': out = { token: dInserir(d, a.p_senha, a.p_nome, a.p_tel, 'qr').token }; break;
       case 'fila_minha': {
         const f = d.cli.find(x => x.token === a.p_token);
@@ -116,6 +124,7 @@
         dPin(d, a.p_pin); const old = c.atual; const p = Math.sign(a.p_passos);
         c.atual = (((old + p) % N) + N) % N; c.chamado_em = new Date().toISOString();
         c.ultimas = p > 0 ? [old, ...c.ultimas].slice(0, 3) : c.ultimas.slice(1, 4);
+        d.chamadas = d.chamadas || []; if (p > 0) d.chamadas.push({ senha: c.atual, em: c.chamado_em }); else d.chamadas.pop();
         if (p > 0) d.cli.forEach(x => { if (x.senha === c.atual && ['aguardando', 'avisado'].includes(x.status) && x.dia === h) x.status = 'atendido'; });
         else d.cli.forEach(x => { if (x.senha === old && x.status === 'atendido' && x.dia === h) x.status = x.avisado_em ? 'avisado' : 'aguardando'; });
         out = dEstado(d); break;

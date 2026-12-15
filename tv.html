@@ -17,7 +17,12 @@ body{background:var(--tv-bg);color:var(--tv-ink);cursor:none}
 .rot{font-family:var(--f-texto);font-weight:900;text-transform:uppercase;letter-spacing:.3em;font-size:3.2vw;color:var(--tv-muted)}
 .senha{font-size:31vw;line-height:.9;transition:color .3s}
 .ultimas{font-size:2.2vw;color:var(--tv-muted);display:flex;gap:2.5vw;align-items:baseline}
+.ant{display:flex;flex-direction:column;align-items:center;gap:.3vh}.ant i{font-style:normal;font-size:1.5vw;color:var(--tv-muted)}
 .ultimas b{font-family:var(--f-marca);font-size:3.6vw;color:var(--tv-ink);opacity:.55;font-variant-numeric:tabular-nums}
+.tempos{display:flex;gap:4vw;margin-top:2.5vh;padding-top:2.5vh;border-top:1px solid var(--tv-line);justify-content:center}
+.tempos div{display:flex;flex-direction:column;align-items:center;gap:.6vh;min-width:14vw}
+.tempos span{font-size:1.5vw;color:var(--tv-muted);text-transform:uppercase;letter-spacing:.14em;text-align:center}
+.tempos b{font-family:var(--f-marca);font-size:3.6vw;font-weight:700;font-variant-numeric:tabular-nums}
 .dir{border-left:1px solid var(--tv-line);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:5vh 2.5vw;gap:3vh;text-align:center}
 .dir .logo{width:15vw;max-width:260px;filter:invert(1)}
 .qrbox{background:#fff;padding:1.2vw;border-radius:1vw;width:min(22vw,40vh);aspect-ratio:1}
@@ -36,7 +41,8 @@ body{background:var(--tv-bg);color:var(--tv-ink);cursor:none}
 @media (orientation:portrait){
   .tv{grid-template-columns:1fr;grid-template-rows:minmax(0,1.6fr) minmax(0,1fr)}
   .dir{border-left:0;border-top:1px solid var(--tv-line);flex-direction:row;flex-wrap:wrap;justify-content:center}
-  .senha{font-size:48vw}.rot{font-size:6vw}.ultimas{font-size:4vw}.ultimas b{font-size:6vw}
+  .senha{font-size:48vw}.rot{font-size:6vw}.ultimas{font-size:4vw}.ant i{font-size:2.8vw}.ultimas b{font-size:6vw}
+  .tempos span{font-size:2.6vw}.tempos b{font-size:6vw}.tempos div{min-width:30vw}
   .qrbox{width:30vw}.qrtxt{font-size:4vw}.qrsub{font-size:2.6vw}.dir .logo,.hora{display:none}
   .ativar b{font-size:7vw}.ativar span{font-size:3.5vw}
 }
@@ -49,6 +55,10 @@ body{background:var(--tv-bg);color:var(--tv-ink);cursor:none}
     <span class="rot">Senha</span>
     <span class="num senha" id="senha">–</span>
     <div class="ultimas" id="ultimas"></div>
+    <div class="tempos" id="tempos" hidden>
+      <div id="tMedia" hidden><span>Tempo médio de atendimento</span><b id="vMedia"></b></div>
+      <div id="tAtual" hidden><span>Atendimento atual há</span><b id="vAtual"></b></div>
+    </div>
     <div class="conexao" id="conexao"></div>
   </section>
   <aside class="dir">
@@ -115,18 +125,41 @@ async function manterAcesa(){
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio) manterAcesa(); });
 
+/* tempos: média do dia (vem do servidor) e há quanto tempo o atendimento atual começou */
+let mediaSeg = null, ultimaChamada = null;
+/* duração de cada atendimento anterior = hora da chamada seguinte − hora da sua chamada */
+function rotuloAnterior(n, i, hist){
+  const a = hist && hist[i + 1], b = hist && hist[i];
+  if (!a || !b || a.senha !== n) return `<b>${n}</b>`;
+  const s = (new Date(b.em) - new Date(a.em)) / 1000;
+  if (!(s >= 5 && s <= 3600)) return `<b>${n}</b>`;
+  return `<span class="ant"><b>${n}</b><i>${fmtMin(s)}</i></span>`;
+}
+const fmtMin = s => s < 60 ? 'menos de 1 min' : `${Math.round(s / 60)} min`;
+function desenharTempos(){
+  const tMedia = $('tMedia'), tAtual = $('tAtual');
+  tMedia.hidden = mediaSeg == null;
+  if (mediaSeg != null) $('vMedia').textContent = fmtMin(mediaSeg);
+  const dec = ultimaChamada ? (Date.now() - new Date(ultimaChamada)) / 1000 : null;
+  tAtual.hidden = !(dec != null && dec >= 0 && dec < 3600);
+  if (!tAtual.hidden) $('vAtual').textContent = fmtMin(dec);
+  $('tempos').hidden = tMedia.hidden && tAtual.hidden;
+}
+setInterval(desenharTempos, 15000);
+
 async function atualizar(){
   let p;
   try{ p = await F.rpc('fila_publico'); $('conexao').textContent = ''; }
   catch(err){ $('conexao').textContent = err.message; return; }
   if (!p) return;
   $('senha').textContent = p.atual;
-  $('ultimas').innerHTML = (p.ultimas && p.ultimas.length) ? `Anteriores ${p.ultimas.map(n => `<b>${n}</b>`).join('')}` : '';
+  $('ultimas').innerHTML = (p.ultimas && p.ultimas.length) ? `Anteriores ${p.ultimas.map((n, i) => rotuloAnterior(n, i, p.historico)).join('')}` : '';
   if (ultimoChamado !== null && p.chamado_em !== ultimoChamado){
     const tv = $('tv'); tv.classList.remove('flash'); void tv.offsetWidth; tv.classList.add('flash');
     plim(); falar(p.atual);
   }
   ultimoChamado = p.chamado_em;
+  mediaSeg = p.media_seg ?? null; ultimaChamada = p.ultima_chamada_em ?? null; desenharTempos();
 }
 atualizar(); setInterval(atualizar, 2000);
 </script>
