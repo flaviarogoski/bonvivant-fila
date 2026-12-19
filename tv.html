@@ -102,25 +102,56 @@ function plim(){
     o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + 1);
   });
 }
-function falar(n){
+/* voz: toca o arquivo voz/senha-N.wav (funciona em qualquer navegador de TV).
+   Se o arquivo não existir, tenta a voz do navegador. */
+const vozes = {};
+function carregarVoz(n){
+  if (vozes[n]) return vozes[n];
+  return vozes[n] = fetch('voz/senha-' + n + '.wav').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(b => new Promise((ok, no) => audio.decodeAudioData(b, ok, no))).catch(() => null);
+}
+function precarregarVozes(max){ (async () => { for (let i = 0; i <= max; i++) await carregarVoz(i); })(); }
+function tocarVoz(buf){
+  const g = audio.createGain(); g.gain.value = 2.2;                 /* reforço de volume */
+  const c = audio.createDynamicsCompressor();                       /* evita estourar o som */
+  const s = audio.createBufferSource(); s.buffer = buf;
+  s.connect(g).connect(c).connect(audio.destination);
+  s.start(audio.currentTime + 1.3);                                 /* depois do plim */
+  const s2 = audio.createBufferSource(); s2.buffer = buf;           /* repete a senha */
+  s2.connect(g); s2.start(audio.currentTime + 1.3 + buf.duration + 0.5);
+}
+function falarNavegador(n){
   try{
     if (!('speechSynthesis' in window)) return;
     speechSynthesis.cancel();
     const v = speechSynthesis.getVoices().find(v => /pt[-_]BR/i.test(v.lang));
-    /* volume no máximo que o navegador permite (1.0); fala a senha duas vezes para ninguém perder */
     const dizer = () => {
-      const u = new SpeechSynthesisUtterance(`Senha ${n}`); u.lang = 'pt-BR'; u.rate = 0.85; u.pitch = 1.1; u.volume = 1;
+      const u = new SpeechSynthesisUtterance('Senha ' + n); u.lang = 'pt-BR'; u.rate = 0.85; u.pitch = 1.1; u.volume = 1;
       if (v) u.voice = v; speechSynthesis.speak(u);
     };
     setTimeout(() => { dizer(); dizer(); }, 1300);
   }catch(e){}
 }
+async function falar(n){
+  const buf = audio ? await carregarVoz(n) : null;
+  if (buf) tocarVoz(buf); else falarNavegador(n);
+}
 async function ativar(){
   try{ audio = new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); }catch(e){}
   $('ativar').hidden = true;
+  if (audio) precarregarVozes(99);
   try{ document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); }catch(e){}
   manterAcesa();
 }
+/* tela cheia garantida: dois cliques na tela ou tecla F liga/desliga */
+function alternarTelaCheia(){
+  try{
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  }catch(e){}
+}
+document.addEventListener('dblclick', alternarTelaCheia);
+document.addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) alternarTelaCheia(); });
 $('ativar').onclick = ativar;
 $('ativar').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') ativar(); };
 
